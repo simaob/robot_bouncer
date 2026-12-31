@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- `block_scanners` matches whole parts of the path between slashes, so `/photo..jpg` and `/pmarket` are no longer
+  refused. It also sees through percent-encoding and backslashes, as in `/%2eenv` and `/files/..%5csecrets`.
+  Names with something added, such as `/wp-admin.zip` or `/phpmyadmin2/`, are no longer refused.
+- `block_payloads` finds percent-encoded text too, such as `%5F%5Fproto%5F%5F`.
+- Neither rule raises an error on a path with invalid bytes.
+- Add `RobotBouncer.require_script`, true by default. When it is false, forms with the bot check work without
+  JavaScript.
+
 ## 0.2.0
 
 - Add a bot check for public forms: `RobotBouncer::BotCheck`, the `robot_bouncer/bot_check` partial with its Stimulus

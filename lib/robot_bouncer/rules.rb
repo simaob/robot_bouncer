@@ -5,11 +5,16 @@ module RobotBouncer
   # Each method registers its Rack::Attack rules when called. Throttles are checked in the order they are
   # registered, up to the first that refuses.
   module Rules
+    # Looked for in the path with a slash added, so those that end in one match only the end of a segment. The
+    # others match how a segment starts.
     SCANNED_PATHS = %w[
-      /.env/ /.git /.svn /.hg /.ds_store /.ssh /id_rsa /etc/passwd
-      /wp-admin /wp-login /phpmyadmin /pma /server-status
-      .php? .php/ .. %2e%2e
+      .env/ .php/
+      /.git /.svn /.hg /.ds_store /.ssh /id_rsa/ /id_rsa. /etc/passwd
+      /wp-admin/ /wp-login/ /phpmyadmin/ /pma/ /server-status/
     ].freeze
+    # Also with something added to get past filters: /..;/ /..%00/ /..%c0%af or /....//, which Rack::Attack
+    # squeezes into /..../.
+    PARENT_FOLDER = %r{/\.\.(\.\./|[^a-z0-9._-])}
     PAYLOAD_MARKERS = %w[
       __proto__ constructor:constructor process.mainmodule.require child_process next_redirect vuln_test_
     ].freeze
@@ -72,17 +77,23 @@ module RobotBouncer
 
       private
         def scanning?(request)
-          path = request.path.to_s.downcase
+          path = normalized_path(request)
 
-          path.end_with?(".env", ".php") ||
-            SCANNED_PATHS.any? { |scanned| path.include?(scanned) } ||
+          SCANNED_PATHS.any? { |scanned| path.include?(scanned) } ||
+            path.match?(PARENT_FOLDER) ||
             CGI.unescape(request.query_string.to_s).include?("/etc/passwd")
         end
 
-        def suspicious_payload?(request)
-          content = "#{request.path}\n#{request.query_string}\n#{small_body(request)}".downcase
+        # Binary, as downcase raises on invalid UTF-8.
+        def normalized_path(request)
+          "#{CGI.unescapeURIComponent(request.path.b).b.downcase.tr("\\", "/")}/"
+        end
 
-          PAYLOAD_MARKERS.any? { |marker| content.include?(marker) }
+        def suspicious_payload?(request)
+          content = [ request.path, request.query_string, small_body(request) ].map(&:b).join("\n")
+          contents = [ content, CGI.unescape(content).b ].map(&:downcase)
+
+          PAYLOAD_MARKERS.any? { |marker| contents.any? { |text| text.include?(marker) } }
         end
 
         # Rewound afterwards, for the app to read.

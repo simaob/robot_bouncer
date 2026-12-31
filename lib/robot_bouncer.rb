@@ -13,10 +13,11 @@ module RobotBouncer
 
   @minimum_fill_time = 3.seconds
   @verifier_name = :bot_check_started_at
+  @require_script = true
 
   class << self
     attr_reader :minimum_fill_time
-    attr_accessor :verifier_name
+    attr_accessor :verifier_name, :require_script
     attr_writer :support_email
 
     def minimum_fill_time=(time)

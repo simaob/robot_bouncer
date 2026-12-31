@@ -75,6 +75,17 @@ class BotCheckSystemTest < ApplicationSystemTestCase
     assert_selector "#failure", text: "no_script"
   end
 
+  test "a post without JavaScript is sent when the app doesn't require it" do
+    RobotBouncer.minimum_fill_time = 0
+    RobotBouncer.require_script = false
+    run_scripts false
+    visit new_message_path
+    assert_no_text "This form needs JavaScript"
+    click_button "Send"
+
+    assert_text "Message sent"
+  end
+
   test "the honeypot is off screen and out of the tab order" do
     visit new_message_path
     right_edge = evaluate_script("document.querySelector('.h0neyp0t-field').getBoundingClientRect().right")

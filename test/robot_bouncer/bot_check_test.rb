@@ -49,6 +49,21 @@ class RobotBouncer::BotCheckTest < ActiveSupport::TestCase
     assert_equal :too_fast, failure(started_at: signed_started_at(1.second.ago), started_at_copy: nil)
   end
 
+  test "without requiring JavaScript, the copy doesn't matter" do
+    RobotBouncer.require_script = false
+
+    [ nil, "", "forged", signed_started_at ].each { |copy| assert_nil failure(started_at_copy: copy), copy.inspect }
+  end
+
+  test "without requiring JavaScript, the other checks stay" do
+    RobotBouncer.require_script = false
+
+    assert_equal :honeypot, failure(website: "https://example.com", started_at_copy: nil)
+    assert_equal :missing_start, failure(started_at: nil)
+    assert_equal :missing_start, failure(started_at: "forged")
+    assert_equal :too_fast, failure(started_at: signed_started_at(1.second.ago), started_at_copy: nil)
+  end
+
   test "a missing, unsigned or tampered start time fails" do
     other_purpose = Rails.application.message_verifier(:something_else).generate(1.minute.ago.to_i)
 
@@ -74,6 +89,7 @@ class RobotBouncer::BotCheckTest < ActiveSupport::TestCase
   test "the default settings" do
     assert_equal 3.seconds, RobotBouncer.minimum_fill_time
     assert_equal :bot_check_started_at, RobotBouncer.verifier_name
+    assert_equal true, RobotBouncer.require_script
   end
 
   test "a custom minimum time" do

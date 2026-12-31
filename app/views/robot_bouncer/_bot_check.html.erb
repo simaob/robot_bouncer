@@ -5,12 +5,18 @@
     <%= form.text_field :website, value: nil, tabindex: "-1", autocomplete: "off",
           data: { "1p-ignore": true, lpignore: true, bwignore: true } %>
   </div>
-  <%# Turbo's morphing empties the copy without Stimulus connecting again. %>
-  <div data-controller="bot-check" data-action="turbo:morph-element->bot-check#connect">
-    <%= form.hidden_field :started_at, value: token, data: { bot_check_target: "startedAt" } %>
-    <%= form.hidden_field :started_at_copy, value: nil, data: { bot_check_target: "startedAtCopy" } %>
-  </div>
+  <% if RobotBouncer.require_script %>
+    <%# Turbo's morphing empties the copy without Stimulus connecting again. %>
+    <div data-controller="bot-check" data-action="turbo:morph-element->bot-check#connect">
+      <%= form.hidden_field :started_at, value: token, data: { bot_check_target: "startedAt" } %>
+      <%= form.hidden_field :started_at_copy, value: nil, data: { bot_check_target: "startedAtCopy" } %>
+    </div>
+  <% else %>
+    <%= form.hidden_field :started_at, value: token %>
+  <% end %>
 <% end %>
-<noscript>
-  <p class="<%= notice_class %>"><%= t(".no_script_html", email: mail_to(RobotBouncer.support_email)) %></p>
-</noscript>
+<% if RobotBouncer.require_script %>
+  <noscript>
+    <p class="<%= notice_class %>"><%= t(".no_script_html", email: mail_to(RobotBouncer.support_email)) %></p>
+  </noscript>
+<% end %>

@@ -2,7 +2,7 @@ require "test_helper"
 
 # The README's example.
 class MessagesTest < ActionDispatch::IntegrationTest
-  include RobotBouncer::TestHelper
+  include BouncerSettings, RobotBouncer::TestHelper
 
   test "a person's message is sent" do
     post messages_url, params: { message: { name: "Ana", **bot_check_params } }
@@ -18,6 +18,17 @@ class MessagesTest < ActionDispatch::IntegrationTest
     token = css_select("input[name='message[started_at]']").first["value"]
     travel RobotBouncer.minimum_fill_time
     post messages_url, params: { message: { name: "Ana", **bot_check_params(started_at: token) } }
+    assert_redirected_to root_url
+  end
+
+  test "without requiring JavaScript, the form as rendered is sent" do
+    RobotBouncer.require_script = false
+    freeze_time
+    get new_message_url
+    fields = css_select("form input[name^=message]").to_h { |field| [ field["name"], field["value"] ] }
+
+    travel RobotBouncer.minimum_fill_time
+    post messages_url, params: { **fields, "message[name]" => "Ana" }
     assert_redirected_to root_url
   end
 
