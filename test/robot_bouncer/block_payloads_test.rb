@@ -19,6 +19,38 @@ class RobotBouncer::BlockPayloadsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a percent-encoded marker is refused in the path, the query or the body" do
+    %w[ %5F%5Fproto%5F%5F %5f%5fPROTO%5f%5f child%5Fprocess constructor%3Aconstructor %63hild_process ].each do |marker|
+      [ [ "/#{marker}", {} ], [ "/", { query: "a=#{marker}" } ], [ "/", { method: "POST", input: "a=#{marker}" } ] ].each do |path, request|
+        Rack::Attack.cache.store.clear
+
+        assert_equal "fail2ban payloads", refused_by(path, **request), "#{marker} in #{path} #{request}"
+      end
+    end
+  end
+
+  test "markers are decoded only once" do
+    assert_nil refused_by("/", query: "a=%255F%255Fproto%255F%255F")
+  end
+
+  test "ordinary encoded text is let through" do
+    5.times do
+      assert_nil refused_by("/caf%C3%A9", method: "POST", query: "q=a%20b%26c", input: "note=100%25+of+the+prototype%0D%0A")
+    end
+  end
+
+  test "bad bytes do not raise, nor hide a marker" do
+    texts = [ "%FF", "%zz", "%", "%00", "\xFF".b, "caf\u00E9", "caf%C3%A9" ]
+
+    texts.product(texts, texts).each do |path, query, body|
+      Rack::Attack.cache.store.clear
+      request = { method: "POST", query: query }
+
+      assert_nil refused_by("/#{path}", input: body.b, **request), [ path, query, body ].inspect
+      assert_equal "fail2ban payloads", refused_by("/#{path}", input: "#{body}&__proto__".b, **request), [ path, query, body ].inspect
+    end
+  end
+
   test "ordinary requests are let through" do
     5.times { assert_nil refused_by("/", method: "POST", query: "page=1", input: "note=the prototype of a constructor") }
     5.times { assert_nil refused_by("/", method: "POST", input: "\xFF\x00".b) }

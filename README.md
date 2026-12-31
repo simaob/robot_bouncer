@@ -18,7 +18,7 @@ It needs Ruby 4.0 and Rails 8.1, or later.
 Add the gem to the `Gemfile`:
 
 ```ruby
-gem "robot_bouncer", github: "simaob/robot_bouncer", tag: "v0.2.0"
+gem "robot_bouncer", github: "simaob/robot_bouncer", tag: "v0.3.0"
 ```
 
 Then set up the [bot check](#bot-check), the rules, or both.
@@ -34,16 +34,17 @@ A check for public forms, such as contact and sign-up. It refuses a form when:
 | `:too_fast` | It was sent less than 3 seconds after it was opened |
 | `:no_script` | The browser didn't run the JavaScript that copies that time to a second field |
 
-**Forms with the check need JavaScript.** People without it see a notice with an email address to write to, and
-what they send is refused.
+**Forms with the check need JavaScript**, unless the app [turns that off](#forms-that-work-without-javascript).
+People without it see a notice with an email address to write to, and what they send is refused.
 
 It needs importmap-rails, stimulus-rails and Propshaft (it doesn't work with Sprockets, though the rules do), with the `controllers/index.js` that Rails generates. Its
-`eagerLoadControllersFrom("controllers", application)` registers the gem's controller as `bot-check`.
+`eagerLoadControllersFrom("controllers", application)` registers the gem's controller as `bot-check`. With
+`require_script` off, it needs only Propshaft.
 
 ### Setting it up
 
 Say where people without JavaScript can write to, in `config/initializers/robot_bouncer.rb`. Forms raise an error
-without it:
+without it, unless `require_script` is off:
 
 ```ruby
 RobotBouncer.support_email = "support@example.com"
@@ -128,12 +129,27 @@ check is refused too, as `:missing_start`, and can send it again from the form s
 ```ruby
 RobotBouncer.minimum_fill_time = 3.seconds
 RobotBouncer.verifier_name = :bot_check_started_at
+RobotBouncer.require_script = true
 ```
 
 `minimum_fill_time` takes a duration or a number of seconds, and 0 turns that part of the check off.
 
 `verifier_name` is the name the start time is signed under. Changing it, or `secret_key_base`, refuses the forms
 people have open at that moment.
+
+#### Forms that work without JavaScript
+
+```ruby
+RobotBouncer.require_script = false
+```
+
+The form then has no notice and no `started_at_copy` field, and is never refused as `:no_script`. It needs no
+`support_email`, but still needs the stylesheet. The controller can stay the same.
+
+**It costs protection.** Bots that don't run JavaScript get through if they wait 3 seconds and leave the hidden field
+empty.
+
+Turning it back on refuses the forms people have open at that moment, as they have no `started_at_copy`.
 
 ### Changing the text or the fields
 
@@ -148,13 +164,15 @@ en:
 
 To replace the fields altogether, copy the
 [partial](app/views/robot_bouncer/_bot_check.html.erb) to `app/views/robot_bouncer/_bot_check.html.erb` in the app.
-Keep the field names, the `h0neyp0t-field` class and the `data-` attributes.
+Keep the field names, the `h0neyp0t-field` class and the `data-` attributes. The app's own
+partial replaces the gem's whether `require_script` is on or off.
 
 ### What it doesn't stop
 
 It stops simple bots, which are most of them. It doesn't stop:
 
 - a bot that drives a real browser at a person's pace, or is written for this check
+- with `require_script` off, a bot without JavaScript that waits 3 seconds and leaves the hidden field empty
 - the same start time being sent many times: it never expires and works for any form in the app
 - people paid to fill in forms
 - a real form filled with someone else's email address
@@ -255,8 +273,8 @@ clock: 10 minutes means from 10:00 to 10:10, not the last 10 minutes.
 |---|---|---|
 | `limit_requests` | More than 600 requests, or 60 posts, in 10 minutes from one address | People on one network share an address, so a busy office or a conference can reach it. So can pages that make many requests, or post in the background. |
 | `limit_sign_ins` | More than 40 sign-in attempts in 10 minutes from one address, or 10 for one email from one address | A large office signing in at once can reach the 40. Successful sign-ins count too. |
-| `block_scanners` | Paths that look for secrets, PHP or WordPress, or try to leave their folder, or `/etc/passwd` in the query. 3 in 10 minutes ban the address for an hour | It matches text anywhere in the path: `..` in `photo..jpg`, or `/pma` in `/pmarket`. Three such requests ban everyone at that address. |
-| `block_payloads` | Text used in attacks on JavaScript servers, such as `__proto__` or `child_process`, in the path, query or a body under 8,000 bytes. 2 in 10 minutes ban the address for an hour | It refuses people writing about code. Don't use it where people post articles, comments or code, or where other services post feeds. |
+| `block_scanners` | Paths that look for secrets, PHP or WordPress, or try to leave their folder, or `/etc/passwd` in the query. 3 in 10 minutes ban the address for an hour | It matches whole parts of the path, between slashes: any that ends in `.php` or `.env`, is named `wp-admin`, `wp-login`, `phpmyadmin`, `pma` or `server-status`, or starts with `.git`, among others. Three such requests, such as for old links to `.php` pages, ban everyone at that address. |
+| `block_payloads` | Text used in attacks on JavaScript servers, such as `__proto__` or `child_process`, in the path, query or a body under 8,000 bytes, percent-encoded or not. 2 in 10 minutes ban the address for an hour | It refuses people writing about code. Don't use it where people post articles, comments or code, or where other services post feeds. |
 
 Before turning on `block_scanners`, check the app's routes, uploaded file names and production log for paths it
 would match.

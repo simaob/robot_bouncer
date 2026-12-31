@@ -54,6 +54,26 @@ class BotCheckPartialTest < ActionView::TestCase
     end
   end
 
+  test "without requiring JavaScript, only the honeypot and the start time are left" do
+    RobotBouncer.require_script = false
+    RobotBouncer.support_email = nil
+    render_partial scope: :message, token: "signed"
+
+    assert_equal %w[ message[website] message[started_at] ], css_select("input").pluck("name")
+    assert_select ".h0neyp0t-field input[name=?]", "message[website]"
+    assert_select "input[type=hidden][name=?][value=signed]", "message[started_at]"
+    assert_select "noscript, [data-controller], [data-bot-check-target]", count: 0
+  end
+
+  test "without requiring JavaScript, the form renders in an app without importmap or a support email" do
+    page = page_from_separate_app("/messages/new", { "WITHOUT_IMPORTMAP" => "1", "WITHOUT_SCRIPT" => "1" })
+
+    assert_equal 200, page["status"]
+    assert_includes page["body"], "message[started_at]"
+    assert_not_includes page["body"], "started_at_copy"
+    assert_not_includes page["body"], "<script"
+  end
+
   test "the app can replace the partial and the text" do
     page = page_from_separate_app("/messages/new", { "WITH_OVERRIDES" => "1" })
     notice = Nokogiri::HTML(page["body"]).at_css(".app-partial")

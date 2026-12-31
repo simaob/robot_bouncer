@@ -24,7 +24,7 @@ module RobotBouncer
     end
 
     # Bots fill the hidden honeypot field, post the form faster than a person could type into it, or
-    # never run the JavaScript that copies the start time.
+    # never run the JavaScript that copies the start time, if the app requires it.
     def failure
       if @website.present?
         :honeypot
@@ -32,7 +32,7 @@ module RobotBouncer
         :missing_start
       elsif Time.current.to_f - @started_at < RobotBouncer.minimum_fill_time
         :too_fast
-      elsif @token_copy != @token
+      elsif RobotBouncer.require_script && @token_copy != @token
         :no_script
       end
     end
