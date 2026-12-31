@@ -1,0 +1,1 @@
+RobotBouncer.support_email = "support@example.com"

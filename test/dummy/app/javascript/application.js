@@ -1,1 +1,2 @@
-document.documentElement.dataset.loaded = "true"
+import "@hotwired/turbo-rails"
+import "controllers"

@@ -10,8 +10,11 @@ class RobotBouncerTest < ActiveSupport::TestCase
   test "the gemspec lists its files from any folder and without git" do
     files = gemspec_files_without_git
 
-    assert_includes files, "lib/robot_bouncer/engine.rb"
-    assert_includes files, "README.md"
+    %w[
+      app/assets/javascripts/robot_bouncer/bot_check_controller.js app/assets/stylesheets/robot_bouncer.css
+      app/views/robot_bouncer/_bot_check.html.erb config/importmap.rb config/locales/en.yml config/locales/pt.yml
+      lib/robot_bouncer/engine.rb lib/robot_bouncer/test_helper.rb README.md
+    ].each { |file| assert_includes files, file }
     assert_empty files.grep(%r{\A(test|bin|\.github)/})
   end
 
