@@ -3,8 +3,13 @@
 A Rails engine for sharing protection against bots between apps: checks for public forms, and
 [Rack::Attack](https://github.com/rack/rack-attack) rules.
 
-**It is at an early stage.** It has the Rack::Attack rules, but no form check yet. Loading it adds the
-Rack::Attack middleware to the app and nothing else: each rule is off until the app calls it.
+**It is at an early stage.** Each rule is off until the app calls it, and a form is checked only when the app asks.
+Loading the gem does add three things to the app:
+
+- the Rack::Attack middleware
+- the pin `controllers/bot_check_controller`, if it uses importmap-rails and Propshaft
+- `pt` to `I18n.available_locales`, if it doesn't set them itself, as the gem's text is in English and Portuguese.
+  To avoid it, set `config.i18n.available_locales`
 
 It needs Ruby 4.0 and Rails 8.1, or later.
 
@@ -13,10 +18,183 @@ It needs Ruby 4.0 and Rails 8.1, or later.
 Add the gem to the `Gemfile`:
 
 ```ruby
-gem "robot_bouncer", github: "simaob/robot_bouncer", tag: "v0.1.0"
+gem "robot_bouncer", github: "simaob/robot_bouncer", tag: "v0.2.0"
 ```
 
-Then call the rules the app needs, and only those, in `config/initializers/rack_attack.rb`:
+Then set up the [bot check](#bot-check), the rules, or both.
+
+## Bot check
+
+A check for public forms, such as contact and sign-up. It refuses a form when:
+
+| `failure` | What happened |
+|---|---|
+| `:honeypot` | A field that people can't see was filled in |
+| `:missing_start` | The signed time the form was opened is missing or forged |
+| `:too_fast` | It was sent less than 3 seconds after it was opened |
+| `:no_script` | The browser didn't run the JavaScript that copies that time to a second field |
+
+**Forms with the check need JavaScript.** People without it see a notice with an email address to write to, and
+what they send is refused.
+
+It needs importmap-rails, stimulus-rails and Propshaft (it doesn't work with Sprockets, though the rules do), with the `controllers/index.js` that Rails generates. Its
+`eagerLoadControllersFrom("controllers", application)` registers the gem's controller as `bot-check`.
+
+### Setting it up
+
+Say where people without JavaScript can write to, in `config/initializers/robot_bouncer.rb`. Forms raise an error
+without it:
+
+```ruby
+RobotBouncer.support_email = "support@example.com"
+```
+
+Link the stylesheet in the `<head>` of the pages with the form. `stylesheet_link_tag :app` doesn't include it:
+
+```erb
+<%= stylesheet_link_tag "robot_bouncer" %>
+```
+
+**If the link is forgotten, people see an empty "Website" field, and whoever fills it in is refused as a bot.** A
+[test](#testing-forms-that-use-it) can catch that.
+
+Render the fields inside the form:
+
+```erb
+<%= form_with model: @message do |form| %>
+  ...
+  <%= render "robot_bouncer/bot_check", scope: :message, token: @started_at_token %>
+  <%= form.submit %>
+<% end %>
+```
+
+| Local | |
+|---|---|
+| `token` | Required. The signed time the form was opened |
+| `scope` | The form's scope, so `:message` gives `message[website]`. Without it the fields are `website`, `started_at` and `started_at_copy`. The form can't have fields of its own with these names |
+| `notice_class` | CSS classes for the notice. Bootstrap's `alert alert-warning` by default |
+
+Then check the form in the controller:
+
+```ruby
+class MessagesController < ApplicationController
+  def new
+    @message = Message.new
+    @started_at_token = RobotBouncer::BotCheck.started_at_token
+  end
+
+  def create
+    @message = Message.new(message_params)
+
+    if failure = bot_check.failure
+      Rails.logger.info "Message stopped by the bot check: #{failure}"
+      @message.errors.add(:base, "We couldn't send your message. Please try again.")
+      show_form_again
+    elsif @message.save
+      redirect_to root_url, notice: "Message sent"
+    else
+      show_form_again
+    end
+  end
+
+  private
+    def bot_check
+      # Read as they come: a missing or malformed field is the check's to refuse.
+      @bot_check ||= begin
+        fields = params.expect(message: {})
+        RobotBouncer::BotCheck.new(website: fields[:website], started_at: fields[:started_at],
+          started_at_copy: fields[:started_at_copy])
+      end
+    end
+
+    # Keeps the time the form was first opened, so that a quick correction isn't refused.
+    def show_form_again
+      @started_at_token = bot_check.started_at_token
+      render :new, status: :unprocessable_content
+    end
+
+    def message_params
+      params.expect(message: [ :name, :email, :body ])
+    end
+end
+```
+
+The app decides what a refusal does. Saying so, as here, lets a person caught by mistake try again. Pretending it
+worked tells a bot nothing, but that person never finds out. Anyone with the form open when the app first adds the
+check is refused too, as `:missing_start`, and can send it again from the form shown.
+
+### Settings
+
+```ruby
+RobotBouncer.minimum_fill_time = 3.seconds
+RobotBouncer.verifier_name = :bot_check_started_at
+```
+
+`minimum_fill_time` takes a duration or a number of seconds, and 0 turns that part of the check off.
+
+`verifier_name` is the name the start time is signed under. Changing it, or `secret_key_base`, refuses the forms
+people have open at that moment.
+
+### Changing the text or the fields
+
+The gem has the notice in `en` and `pt`. To reword it, or to add a language, set it in the app's own locale files:
+
+```yaml
+en:
+  robot_bouncer:
+    bot_check:
+      no_script_html: Please turn on JavaScript, or write to %{email}.
+```
+
+To replace the fields altogether, copy the
+[partial](app/views/robot_bouncer/_bot_check.html.erb) to `app/views/robot_bouncer/_bot_check.html.erb` in the app.
+Keep the field names, the `h0neyp0t-field` class and the `data-` attributes.
+
+### What it doesn't stop
+
+It stops simple bots, which are most of them. It doesn't stop:
+
+- a bot that drives a real browser at a person's pace, or is written for this check
+- the same start time being sent many times: it never expires and works for any form in the app
+- people paid to fill in forms
+- a real form filled with someone else's email address
+
+Limit how often one address can post the form too, with Rails' `rate_limit` or a Rack::Attack rule.
+
+### Testing forms that use it
+
+```ruby
+require "robot_bouncer/test_helper"
+
+class MessagesControllerTest < ActionDispatch::IntegrationTest
+  include RobotBouncer::TestHelper
+
+  test "a message is sent" do
+    post messages_url, params: { message: { name: "Ana", **bot_check_params } }
+    assert_redirected_to root_url
+  end
+
+  test "a message sent too fast is refused" do
+    post messages_url, params: { message: { name: "Ana", **bot_check_params(started_at: signed_started_at(1.second.ago)) } }
+    assert_response :unprocessable_content
+  end
+end
+```
+
+`bot_check_params` is what the browser sends for a form opened a minute ago. `signed_started_at` signs any other
+time. A system test must wait out the minimum time, or set `RobotBouncer.minimum_fill_time = 0`. It can also check
+that the stylesheet is linked:
+
+```ruby
+test "the honeypot is off screen" do
+  visit new_message_path
+  assert_operator evaluate_script("document.querySelector('.h0neyp0t-field').getBoundingClientRect().right"), :<, 0
+end
+```
+
+## Rack::Attack rules
+
+Call the rules the app needs, and only those, in `config/initializers/rack_attack.rb`:
 
 ```ruby
 # The app's own rules
@@ -68,7 +246,7 @@ first, so if the proxy sets only `X-Forwarded-For`, tell Rack to ignore the othe
 Rack::Request.forwarded_priority = [ :x_forwarded ]
 ```
 
-## Rules
+### The rules
 
 A refused request never reaches the app. A limit answers 429, and a block answers 403. Periods follow the
 clock: 10 minutes means from 10:00 to 10:10, not the last 10 minutes.
@@ -83,7 +261,7 @@ clock: 10 minutes means from 10:00 to 10:10, not the last 10 minutes.
 Before turning on `block_scanners`, check the app's routes, uploaded file names and production log for paths it
 would match.
 
-### `limit_requests`
+#### `limit_requests`
 
 ```ruby
 RobotBouncer::Rules.limit_requests per_address: 600, posts_per_address: 60, period: 10.minutes
@@ -92,7 +270,7 @@ RobotBouncer::Rules.limit_requests per_address: 600, posts_per_address: 60, peri
 `except:` takes a lambda that gets the request. Those it returns true for count towards neither limit.
 Files the web server or CDN serves before the request reaches Rack::Attack don't count.
 
-### `limit_sign_ins`
+#### `limit_sign_ins`
 
 ```ruby
 RobotBouncer::Rules.limit_sign_ins path: "/users/sign_in", per_address: 40, per_address_and_email: 10, period: 10.minutes
@@ -105,7 +283,7 @@ controller of its own is better served by Rails' `rate_limit`.
 There is no limit per email alone, as it would let a stranger lock someone out. Emails are digested before they
 reach the cache.
 
-### `block_scanners` and `block_payloads`
+#### `block_scanners` and `block_payloads`
 
 ```ruby
 RobotBouncer::Rules.block_scanners maxretry: 3, findtime: 10.minutes, bantime: 60.minutes
@@ -115,7 +293,7 @@ RobotBouncer::Rules.block_payloads maxretry: 2, findtime: 10.minutes, bantime: 6
 The options are those of Rack::Attack's `Fail2Ban`. Each matching request is refused, from the first. After
 `maxretry` of them within `findtime`, every request from the address is refused for `bantime`.
 
-### `log_refusals`
+#### `log_refusals`
 
 Writes a warning to the Rails log for each refused request, including those by the app's own rules:
 
@@ -125,7 +303,7 @@ Rack::Attack blocklist fail2ban scanners ip=203.0.113.5 GET /.env ua=curl/8.0
 
 It holds the visitor's address and browser, which may be personal data. It leaves out the query and the body.
 
-## Unbanning an address
+### Unbanning an address
 
 The log line says which rule refused it. In the production console, with the same `findtime` as the rule:
 
@@ -140,7 +318,8 @@ This works only with a cache store that the console shares with the app. With `:
 
 ```bash
 bundle install
-bin/rails test                                 # all the tests
+bin/rails test                                 # all but the Chrome tests
+bin/rails test:system                          # the Chrome tests, with HEADED=1 to watch
 bin/rails test test/integration/boot_test.rb   # one file
 bin/rubocop
 bin/bundler-audit --update

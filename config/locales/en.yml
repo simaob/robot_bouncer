@@ -1,0 +1,4 @@
+en:
+  robot_bouncer:
+    bot_check:
+      no_script_html: This form needs JavaScript. Turn it on in your browser and reload the page, or write to %{email}.

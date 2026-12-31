@@ -1,7 +1,8 @@
 require "test_helper"
-require "open3"
 
 class BootTest < ActionDispatch::IntegrationTest
+  include SeparateApp
+
   test "boots with importmap" do
     get root_url
 
@@ -10,9 +11,17 @@ class BootTest < ActionDispatch::IntegrationTest
     assert_select "script[type=importmap]", /application/
   end
 
-  # A Rails app boots only once per process, so this one gets its own.
+  test "the importmap has the bot check's controller, and the app serves it" do
+    get root_url
+    imports = JSON.parse(css_select("script[type=importmap]").text)["imports"]
+    get imports.fetch("controllers/bot_check_controller")
+
+    assert_response :success
+    assert_includes response.body, "startedAtCopyTarget"
+  end
+
   test "boots without importmap" do
-    page = boot_without_importmap
+    page = page_from_separate_app("/", { "WITHOUT_IMPORTMAP" => "1" })
 
     assert_equal 200, page["status"]
     assert_includes page["body"], "Dummy app"
@@ -20,13 +29,12 @@ class BootTest < ActionDispatch::IntegrationTest
     assert_empty page["importmap_files"]
   end
 
-  private
-    def boot_without_importmap
-      environment = { "RAILS_ENV" => "test", "WITHOUT_IMPORTMAP" => "1" }
-      script = File.expand_path("../support/print_page.rb", __dir__)
-      output, errors, status = Open3.capture3(environment, RbConfig.ruby, script)
+  # Sprockets raises on every page whose importmap has a file it wasn't told to compile.
+  test "nothing is pinned without Propshaft" do
+    page = page_from_separate_app("/", { "WITHOUT_PROPSHAFT" => "1" })
 
-      assert status.success?, errors
-      JSON.parse(output)
-    end
+    assert_equal 200, page["status"]
+    assert_includes page["body"], "@hotwired/stimulus"
+    assert_not_includes page["body"], "bot_check_controller"
+  end
 end

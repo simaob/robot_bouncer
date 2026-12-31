@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Add a bot check for public forms: `RobotBouncer::BotCheck`, the `robot_bouncer/bot_check` partial with its Stimulus
+  controller and stylesheet, and text in English and Portuguese. A form is checked only if the app renders the partial
+  and asks for the result.
+- Add its settings: `RobotBouncer.support_email`, `minimum_fill_time` and `verifier_name`.
+- Add `RobotBouncer::TestHelper`, for apps' own tests.
+- In apps with importmap-rails and Propshaft, pin `controllers/bot_check_controller`.
+- Add `pt` to the available locales of apps that don't set them.
+
 ## 0.1.0
 
 - Add Rack::Attack rules, each off until the app calls it: `limit_requests`, `limit_sign_ins`, `block_scanners`,
