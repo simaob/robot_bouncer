@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+
+ENGINE_ROOT = File.expand_path("..", __dir__)
+ENGINE_PATH = File.expand_path("../lib/robot_bouncer/engine", __dir__)
+APP_PATH = File.expand_path("../test/dummy/config/application", __dir__)
+
+ENV["BUNDLE_GEMFILE"] ||= File.expand_path("../Gemfile", __dir__)
+require "bundler/setup"
+
+require "action_controller/railtie"
+require "rails/test_unit/railtie"
+require "rails/engine/commands"
